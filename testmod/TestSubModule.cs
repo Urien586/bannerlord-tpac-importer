@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Path = System.IO.Path;
 using TaleWorlds.Engine;
 using TaleWorlds.Engine.Screens;
@@ -15,7 +16,7 @@ namespace TpacImporterTest
     // Asset name: file 'asset.txt' in the module folder (default tpi_test_crate). Output: proof_log.txt, proof.png.
     public class TestSubModule : MBSubModuleBase
     {
-        internal static string Dir, Asset;
+        internal static string Dir; internal static string[] Assets;
         int _frames; bool _pushed;
 
         internal static void Log(string s) => File.AppendAllText(Path.Combine(Dir, "proof_log.txt"), DateTime.Now.ToString("HH:mm:ss ") + s + Environment.NewLine);
@@ -24,18 +25,19 @@ namespace TpacImporterTest
         {
             Dir = Path.GetFullPath(Path.Combine(BasePath.Name, "Modules", "TpacImporterTest"));
             var a = Path.Combine(Dir, "asset.txt");
-            Asset = File.Exists(a) ? File.ReadAllText(a).Trim() : "tpi_test_crate";
+            Assets = File.Exists(a) ? File.ReadAllLines(a).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray() : new[] { "tpi_test_crate" };
             File.WriteAllText(Path.Combine(Dir, "proof_log.txt"), "");
-            Log("loaded, asset " + Asset);
+            Log("loaded, assets " + string.Join(", ", Assets));
         }
 
         protected override void OnBeforeInitialModuleScreenSetAsRoot()
         {
+            foreach (var asset in Assets)
             try
             {
-                var mm = MetaMesh.GetCopy(Asset, false, true);
-                if (mm == null) { Log("GetCopy: NULL (meta mesh not in any loaded package)"); return; }
-                Log($"GetCopy: OK, meshes={mm.MeshCount}");
+                var mm = MetaMesh.GetCopy(asset, false, true);
+                if (mm == null) { Log($"GetCopy {asset}: NULL (meta mesh not in any loaded package)"); continue; }
+                Log($"GetCopy {asset}: OK, meshes={mm.MeshCount}");
                 for (int i = 0; i < mm.MeshCount; i++)
                 {
                     var m = mm.GetMeshAtIndex(i); var mat = m.GetMaterial();
@@ -76,10 +78,21 @@ namespace TpacImporterTest
                 _scene = Scene.CreateNewScene(true, true, DecalAtlasGroup.All, "mono_renderscene");
                 _scene.SetName("TpacImporterProof");
                 _scene.Read("scn_item_tableau");
-                var e = GameEntity.Instantiate(_scene, TestSubModule.Asset, MatrixFrame.Identity);
-                TestSubModule.Log("prefab instantiated: " + (e != null));
-                if (e == null) { e = GameEntity.CreateEmpty(_scene); e.AddMultiMesh(MetaMesh.GetCopy(TestSubModule.Asset)); TestSubModule.Log("fell back to meta mesh entity"); }
-                var bb = e.GetMetaMesh(0)?.GetBoundingBox() ?? new BoundingBox();
+                // assets side by side along X, 0.5 m apart
+                Vec3 lo = new Vec3(float.MaxValue, float.MaxValue, float.MaxValue), hi = new Vec3(float.MinValue, float.MinValue, float.MinValue);
+                float x = 0;
+                foreach (var asset in TestSubModule.Assets)
+                {
+                    var e = GameEntity.Instantiate(_scene, asset, MatrixFrame.Identity);
+                    TestSubModule.Log($"prefab {asset} instantiated: {e != null}");
+                    if (e == null) continue;
+                    var b = e.GetMetaMesh(0)?.GetBoundingBox() ?? new BoundingBox();
+                    var shift = new Vec3(x - b.min.x, 0, 0);
+                    e.SetGlobalFrame(new MatrixFrame(Mat3.Identity, shift));
+                    x += (b.max.x - b.min.x) + 0.5f;
+                    lo = Vec3.Vec3Min(lo, b.min + shift); hi = Vec3.Vec3Max(hi, b.max + shift);
+                }
+                var bb = new BoundingBox { min = lo, max = hi };
                 Vec3 c = (bb.min + bb.max) * 0.5f; float r = Math.Max(0.5f, (bb.max - bb.min).Length);
                 var lightEnt = GameEntity.CreateEmpty(_scene);
                 var light = Light.CreatePointLight(r * 4); light.Intensity = 80; light.LightColor = new Vec3(1, 1, 1);

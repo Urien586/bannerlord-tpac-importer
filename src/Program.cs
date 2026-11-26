@@ -1,8 +1,13 @@
+using System.Runtime.InteropServices;
+
 static class Program
 {
-    const string Usage = @"TpacImporter 0.1.0 - FBX + textures -> Bannerlord .tpac, without the Modding Kit
+    const string Usage = @"TpacImporter 0.2.0 - FBX + textures -> Bannerlord .tpac, without the Modding Kit
 
-  TpacImporter import <model.fbx> [options]
+  Run TpacImporter.exe without arguments (or drop an .fbx on it) to open the window.
+
+  TpacImporter import <model.fbx | folder> [options]
+      a folder converts every .fbx in it (one .tpac + prefab each, named after the file)
       --name <id>         asset name (default: FBX file name)
       --out <folder>      module folder to write AssetPackages\ and Prefabs\ into (default: <fbx folder>\<name>_tpac)
       --game <folder>     Bannerlord install (default: Steam path); templates are read from Modules\Native
@@ -10,18 +15,31 @@ static class Program
       --max-size <px>     largest texture side (default 2048)
       --flip-green        flip normal map green (use for OpenGL-style maps, e.g. Blender bakes)
       --scale <f>         extra uniform scale
-  Drag an .fbx onto TpacImporter.exe to import it with the defaults.
 
   TpacImporter new-module <Modules\Name>    create an empty test module (SubModule.xml)
   TpacImporter roundtrip <in.tpac> <out.tpac>   writer self-test against a game package
   TpacImporter rawinfo <tpac> [filter] | hash-verify <tpac> | extract <src.tpac> <out.tpac> <name...>";
 
-    const string SteamGame = @"C:\Program Files (x86)\Steam\steamapps\common\Mount & Blade II Bannerlord";
+    public const string SteamGame = @"C:\Program Files (x86)\Steam\steamapps\common\Mount & Blade II Bannerlord";
 
+    [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+
+    [STAThread]
     static int Main(string[] args)
     {
-        bool dropped = args.Length == 1 && args[0].EndsWith(".fbx", StringComparison.OrdinalIgnoreCase);
-        if (dropped) args = new[] { "import", args[0] };
+        if (args.Length == 0 || (args.Length == 1 && (args[0].EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) || Directory.Exists(args[0]))))
+        {
+            ApplicationConfiguration.Initialize();
+            Application.Run(new MainForm(args.Length == 1 ? Path.GetFullPath(args[0]) : null));
+            return 0;
+        }
+        // WinExe has no console of its own: write into the one that started us (cmd / PowerShell)
+        if (AttachConsole(-1))
+        {
+            Console.SetOut(new StreamWriter(Console.OpenStandardOutput()) { AutoFlush = true });
+            Console.SetError(new StreamWriter(Console.OpenStandardError()) { AutoFlush = true });
+            Console.WriteLine();
+        }
         try
         {
             string Arg(string k) { int i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
@@ -35,11 +53,14 @@ static class Program
                     };
                     if (Arg("--max-size") is string ms) o.MaxSize = int.Parse(ms);
                     if (Arg("--scale") is string sc) o.Scale = float.Parse(sc, System.Globalization.CultureInfo.InvariantCulture);
+                    if (Directory.Exists(o.Fbx))
+                    {
+                        if (o.Name != null || o.Diffuse != null || o.Normal != null || o.Specular != null) throw new Exception("--name and texture overrides are per model; not allowed with a folder");
+                        o.Out = Path.GetFullPath(Arg("--out") ?? Path.Combine(o.Fbx, Path.GetFileName(Path.TrimEndingDirectorySeparator(o.Fbx)) + "_tpac"));
+                        return Importer.RunBatch(o);
+                    }
                     o.Out = Path.GetFullPath(Arg("--out") ?? Path.Combine(Path.GetDirectoryName(o.Fbx), (o.Name ?? Path.GetFileNameWithoutExtension(o.Fbx)) + "_tpac"));
-                    if (IsProtected(o.Out, o.Game)) throw new Exception("refusing to write into an official module");
-                    int r = Importer.Run(o);
-                    if (dropped) { Console.WriteLine("\nPress a key to close."); Console.ReadKey(); }
-                    return r;
+                    return Importer.Run(o);
                 case "new-module": return Module.Create(Path.GetFullPath(args[1]));
                 case "roundtrip": return RoundTrip.Run(args[1], args[2]);
                 case "rawinfo": return Raw.Info(args[1], args.Length > 2 ? args[2] : null);
@@ -51,15 +72,7 @@ static class Program
         catch (Exception e)
         {
             Console.Error.WriteLine("error: " + (Environment.GetEnvironmentVariable("TPAC_DEBUG") != null ? e.ToString() : e.Message));
-            if (dropped) { Console.WriteLine("\nPress a key to close."); Console.ReadKey(); }
             return 1;
         }
-    }
-
-    // official modules ship with <Official value="true"/>
-    static bool IsProtected(string outDir, string game)
-    {
-        var sub = Path.Combine(outDir, "SubModule.xml");
-        return File.Exists(sub) && File.ReadAllText(sub).Contains("<Official value=\"true\"", StringComparison.OrdinalIgnoreCase);
     }
 }

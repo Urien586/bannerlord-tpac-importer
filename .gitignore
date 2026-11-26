@@ -5,3 +5,4 @@ dist/
 *.tpac
 samples/crate/
 samples/monkey/
+samples/batch/

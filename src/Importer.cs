@@ -15,13 +15,36 @@ static class Importer
         public int MaxSize = 2048; public bool FlipGreen; public float Scale = 1;
     }
 
-    const string MeshPkg = "archhitecture_shared.tpac", MeshTpl = "european_castle_ladder", MatTpl = "roman_column_a";
+    // Every *.fbx directly in o.Fbx (a folder) -> its own .tpac + prefab in o.Out, named after the file.
+    // A failing file is reported and skipped; texture overrides do not apply (they would hit every model).
+    public static int RunBatch(Options o)
+    {
+        var files = Directory.GetFiles(o.Fbx, "*.fbx").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
+        if (files.Count == 0) throw new Exception("no .fbx files in " + o.Fbx);
+        var names = files.GroupBy(f => Safe(Path.GetFileNameWithoutExtension(f))).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+        if (names.Count > 0) throw new Exception("these files would get the same asset name: " + string.Join(", ", names));
+        var failed = new List<string>();
+        for (int i = 0; i < files.Count; i++)
+        {
+            Console.WriteLine($"\n=== [{i + 1}/{files.Count}] {Path.GetFileName(files[i])}");
+            var one = new Options { Fbx = files[i], Out = o.Out, Game = o.Game, MaxSize = o.MaxSize, FlipGreen = o.FlipGreen, Scale = o.Scale };
+            try { if (Run(one) != 0) failed.Add(Path.GetFileName(files[i])); }
+            catch (Exception e) { Console.WriteLine("error: " + e.Message); failed.Add(Path.GetFileName(files[i])); }
+        }
+        Console.WriteLine($"\n{files.Count - failed.Count} of {files.Count} imported into {o.Out}" + (failed.Count > 0 ? "; failed: " + string.Join(", ", failed) : ""));
+        return failed.Count == 0 ? 0 : 1;
+    }
+
+    const string MeshPkg ="archhitecture_shared.tpac", MeshTpl = "european_castle_ladder", MatTpl = "roman_column_a";
 
     public static int Run(Options o)
     {
         string native = Path.Combine(o.Game, "Modules", "Native", "AssetPackages");
         if (!File.Exists(Path.Combine(native, "materials.tpac"))) throw new Exception($"game not found at {o.Game} (use --game <Bannerlord folder>)");
         string name = Safe(o.Name ?? Path.GetFileNameWithoutExtension(o.Fbx));
+        // official modules ship with <Official value="true"/>; never write into them
+        var sub = Path.Combine(o.Out, "SubModule.xml");
+        if (File.Exists(sub) && File.ReadAllText(sub).Contains("<Official value=\"true\"", StringComparison.OrdinalIgnoreCase)) throw new Exception("refusing to write into an official module: " + o.Out);
 
         var scene = Fbx.Load(o.Fbx);
         foreach (var w in scene.Warnings) Console.WriteLine("  warning: " + w);
@@ -34,6 +57,15 @@ static class Importer
                 if (o.Normal != null) p.Material.Normal = new Fbx.Tex { Path = Path.GetFullPath(o.Normal) };
                 if (o.Specular != null) p.Material.Specular = new Fbx.Tex { Path = Path.GetFullPath(o.Specular) };
             }
+
+        // textures the FBX does not link: match image files next to it by material / file name
+        string fbxName = Path.GetFileNameWithoutExtension(o.Fbx);
+        foreach (var m in scene.Parts.Select(p => p.Material).Distinct())
+        {
+            m.Diffuse ??= AutoTex(o.Fbx, m.Name, fbxName, "Diffuse", "d", "diffuse", "basecolor", "base_color", "albedo", "color", "col");
+            m.Normal ??= AutoTex(o.Fbx, m.Name, fbxName, "Normal", "n", "normal", "nrm", "nor", "normalgl", "normaldx");
+            m.Specular ??= AutoTex(o.Fbx, m.Name, fbxName, "Specular", "s", "spec", "specular");
+        }
 
         // ---- templates
         var tmp = Path.Combine(Path.GetTempPath(), "tpacimporter_tpl"); Directory.CreateDirectory(tmp);
@@ -161,6 +193,28 @@ static class Importer
         bad += XxHash.Verify(tpac);
         Console.WriteLine(bad == 0 ? "VERIFY OK" : $"VERIFY FAILED ({bad})");
         return bad == 0 ? 0 : 1;
+    }
+
+    static readonly string[] ImageExt = { ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".tif", ".tiff" };
+
+    // <base>_<suffix>.<ext> (also <base>-<suffix>, <base><Suffix>) in the FBX folder or its "textures" folder, base = material
+    // name first, then the FBX file name; case-insensitive.
+    static Fbx.Tex AutoTex(string fbxPath, string matName, string fbxName, string kind, params string[] suffixes)
+    {
+        string dir = Path.GetDirectoryName(Path.GetFullPath(fbxPath));
+        var files = new[] { dir, Path.Combine(dir, "textures"), Path.Combine(dir, "Textures") }.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(Directory.GetFiles).Where(f => ImageExt.Contains(Path.GetExtension(f).ToLowerInvariant())).ToList();
+        foreach (var b in new[] { matName, fbxName }.Where(x => !string.IsNullOrEmpty(x)))
+            foreach (var suf in suffixes)
+                foreach (var sep in new[] { "_", "-", "" })
+                {
+                    if (sep == "" && suf.Length < 3) continue;   // "boxs.png" is not box's specular
+                    var hit = files.FirstOrDefault(f => Path.GetFileNameWithoutExtension(f).Equals(b + sep + suf, StringComparison.OrdinalIgnoreCase));
+                    if (hit == null) continue;
+                    Console.WriteLine($"  matched {kind} for '{matName}': {Path.GetFileName(hit)}");
+                    return new Fbx.Tex { Path = hit };
+                }
+        return null;
     }
 
     static string Safe(string s) => new string(s.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) && c < 128 ? c : '_').ToArray());

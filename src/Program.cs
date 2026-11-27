@@ -20,6 +20,7 @@ static class Program
   TpacImporter compress <file.tpac | folder> [--out <folder>]
       lossless: data stored more than once in a package is kept once (nothing re-encoded, checked after writing);
       writes copies to <input folder>\compressed\ and never touches the originals
+      --strip-edit-data   also drop mesh edit data (editor-only face data; ~10-25% more on mesh-heavy packages, test in game)
 
   TpacImporter new-module <Modules\Name>    create an empty test module (SubModule.xml)
   TpacImporter roundtrip <in.tpac> <out.tpac>   writer self-test against a game package
@@ -75,7 +76,7 @@ static class Program
                     {
                         var input = Path.GetFullPath(args[1]);
                         var outDir = Path.GetFullPath(Arg("--out") ?? Path.Combine(Directory.Exists(input) ? input : Path.GetDirectoryName(input), "compressed"));
-                        return Compress.RunAll(input, outDir, Console.WriteLine);
+                        return Compress.RunAll(input, outDir, Console.WriteLine, args.Contains("--strip-edit-data"));
                     }
                 case "extract": Raw.names_log = true; return Raw.Extract(args[1], args[2], args[3..]);
                 default: Console.WriteLine(Usage); return 2;

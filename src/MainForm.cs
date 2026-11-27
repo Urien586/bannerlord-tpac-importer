@@ -13,10 +13,11 @@ class MainForm : Form
     readonly Label gameWarning = new() { AutoSize = true, ForeColor = Warn, Visible = false, Margin = new Padding(3, 0, 3, 4), Text = @"Bannerlord not found here (Modules\Native\AssetPackages\materials.tpac is missing)." };
     readonly ComboBox maxSize = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
     readonly CheckBox compressOut = new() { Text = "Compress (lossless)", Checked = true, AutoSize = true, Margin = new Padding(16, 5, 3, 3) };
-    readonly CheckBox flipGreen = new() { Text = "Flip normal green (OpenGL-style maps, e.g. Blender bakes)", AutoSize = true, Margin = new Padding(16, 5, 3, 3) };
+    readonly CheckBox flipGreen = new() { Text = "Flip normal green (OpenGL maps)", AutoSize = true, Margin = new Padding(16, 5, 3, 3) };
     readonly NumericUpDown scale = new() { DecimalPlaces = 3, Minimum = 0.001m, Maximum = 10000, Increment = 0.1m, Value = 1, Width = 80 };
     readonly Button import = new() { Text = "Import", AutoSize = true, MinimumSize = new Size(120, 32), Margin = new Padding(0, 3, 8, 3) };
     readonly Button compress = new() { Text = "Compress .tpac...", AutoSize = true, MinimumSize = new Size(0, 32), Margin = new Padding(0, 3, 8, 3) };
+    readonly CheckBox stripEdit = new() { Text = "+ remove editor mesh data (smaller, test in game)", AutoSize = true, Margin = new Padding(0, 9, 8, 3) };
     readonly Button openOut = new() { Text = "Open output folder", AutoSize = true, MinimumSize = new Size(0, 32), Enabled = false };
     readonly Label status = new() { Dock = DockStyle.Fill, AutoSize = false, Height = 22, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 4, 0, 4) };
     readonly TextBox log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Dock = DockStyle.Fill, BackColor = SystemColors.Window, Font = new Font("Consolas", 9f), Margin = new Padding(0) };
@@ -75,6 +76,7 @@ class MainForm : Form
         var actions = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 8, 0, 0) };
         actions.Controls.Add(import);
         actions.Controls.Add(compress);
+        actions.Controls.Add(stripEdit);
         actions.Controls.Add(openOut);
 
         Add(root, new Label { Text = "FBX + textures to a Bannerlord .tpac, no Modding Kit needed.", AutoSize = true, Margin = new Padding(0, 0, 0, 4) }, SizeType.AutoSize);
@@ -254,6 +256,7 @@ class MainForm : Form
         string outDir = OutOf(files[0]);
         log.Clear();
         SetStatus("Compressing...", SystemColors.ControlText);
+        bool strip = stripEdit.Checked;
         SetBusy(true); openOut.Enabled = false;
         var writer = new LogWriter(log);
         try
@@ -261,7 +264,7 @@ class MainForm : Form
             var (a, b) = await Task.Run(() =>
             {
                 long x = 0, y = 0;
-                foreach (var f in files) { var (p, q) = Compress.Run(f, Path.Combine(OutOf(f), Path.GetFileName(f)), writer.WriteLine); x += p; y += q; }
+                foreach (var f in files) { var (p, q) = Compress.Run(f, Path.Combine(OutOf(f), Path.GetFileName(f)), writer.WriteLine, strip); x += p; y += q; }
                 return (x, y);
             });
             if (IsDisposed) return;

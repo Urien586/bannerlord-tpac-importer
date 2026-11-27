@@ -21,10 +21,14 @@ static class Compress
 
     // Writes a copy where identical segment data is stored once and every segment pointing at it shares the offset.
     // Nothing is re-encoded: each segment's stored bytes, size, hash, version and format stay exactly as they were.
-    public static (long before, long after) Run(string src, string dst, Action<string> log = null)
+    public static readonly Guid MeshEditData = new("3d41985f-24d2-4fc1-82e4-6a6e0da3f4e2");
+
+    // stripEdit: drop mesh edit data segments (editor-side face data; the runtime draws from the vertex stream)
+    public static (long before, long after) Run(string src, string dst, Action<string> log = null, bool stripEdit = false)
     {
         if (Path.GetFullPath(src).Equals(Path.GetFullPath(dst), StringComparison.OrdinalIgnoreCase)) throw new Exception("output must be a different file than the input");
         var (pg, items) = Raw.Read(src);
+        if (stripEdit) items = items.Select(i => i with { Segs = i.Segs.Where(s => s.Type != MeshEditData).ToList() }).ToList();
         var segs = items.SelectMany(i => i.Segs).ToList();
         var keys = new string[segs.Count];
         using (var fs = File.OpenRead(src))
@@ -62,7 +66,7 @@ static class Compress
             o.Write(table.ToArray());
             foreach (int k in order) { inp.Position = (long)segs[k].Off; CopyN(inp, o.BaseStream, (long)segs[k].Stored); }
         }
-        Check(src, tmp);
+        Check(src, tmp, stripEdit);
         File.Move(tmp, dst, true);
         long a = new FileInfo(src).Length, b = new FileInfo(dst).Length;
         log?.Invoke($"{Path.GetFileName(src)}: {Mb(a)} -> {Mb(b)} ({100.0 * (a - b) / a:F1}% smaller, {segs.Count - order.Count} duplicate segments merged)");
@@ -70,12 +74,12 @@ static class Compress
     }
 
     // folder or single file; output keeps the file names
-    public static int RunAll(string input, string outDir, Action<string> log)
+    public static int RunAll(string input, string outDir, Action<string> log, bool stripEdit = false)
     {
         var files = Directory.Exists(input) ? Directory.GetFiles(input, "*.tpac").OrderBy(f => f).ToArray() : new[] { input };
         if (files.Length == 0) throw new Exception("no .tpac files in " + input);
         long a = 0, b = 0;
-        foreach (var f in files) { var (x, y) = Run(f, Path.Combine(outDir, Path.GetFileName(f)), log); a += x; b += y; }
+        foreach (var f in files) { var (x, y) = Run(f, Path.Combine(outDir, Path.GetFileName(f)), log, stripEdit); a += x; b += y; }
         if (files.Length > 1) log($"total: {Mb(a)} -> {Mb(b)} ({100.0 * (a - b) / a:F1}% smaller)");
         log("output: " + outDir);
         return 0;
@@ -99,9 +103,10 @@ static class Compress
     }
 
     // every item/segment field except the offset must match, and every segment's stored bytes must be identical
-    static void Check(string a, string b)
+    static void Check(string a, string b, bool stripEdit = false)
     {
-        var (ga, ia) = Raw.Read(a); var (gb, ib) = Raw.Read(b);
+        var (ga, ia) = Raw.Read(a);
+        if (stripEdit) ia = ia.Select(i => i with { Segs = i.Segs.Where(s => s.Type != MeshEditData).ToList() }).ToList(); var (gb, ib) = Raw.Read(b);
         if (ga != gb || ia.Count != ib.Count) throw new Exception("check failed: item table differs");
         using var fa = File.OpenRead(a); using var fb = File.OpenRead(b);
         for (int i = 0; i < ia.Count; i++)

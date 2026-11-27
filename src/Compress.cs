@@ -23,7 +23,8 @@ static class Compress
     // Nothing is re-encoded: each segment's stored bytes, size, hash, version and format stay exactly as they were.
     public static readonly Guid MeshEditData = new("3d41985f-24d2-4fc1-82e4-6a6e0da3f4e2");
 
-    // stripEdit: drop mesh edit data segments (editor-side face data; the runtime draws from the vertex stream)
+    // stripEdit (experimental, unsafe): drop mesh edit data. The game draws from the vertex stream, but it also reads edit
+    // data when merging the last LOD of spawned agents (Mission.BuildAgent -> BatchLastLodMeshes) with no null check.
     public static (long before, long after) Run(string src, string dst, Action<string> log = null, bool stripEdit = false)
     {
         if (Path.GetFullPath(src).Equals(Path.GetFullPath(dst), StringComparison.OrdinalIgnoreCase)) throw new Exception("output must be a different file than the input");

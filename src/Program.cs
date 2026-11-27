@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 static class Program
 {
-    const string Usage = @"TpacImporter 0.3.0 - FBX + textures -> Bannerlord .tpac, without the Modding Kit
+    const string Usage = @"TpacImporter 0.3.1 - FBX + textures -> Bannerlord .tpac, without the Modding Kit
 
   Run TpacImporter.exe without arguments (or drop an .fbx on it) to open the window.
 
@@ -20,7 +20,8 @@ static class Program
   TpacImporter compress <file.tpac | folder> [--out <folder>]
       lossless: data stored more than once in a package is kept once (nothing re-encoded, checked after writing);
       writes copies to <input folder>\compressed\ and never touches the originals
-      --strip-edit-data   also drop mesh edit data (editor-only face data; ~10-25% more on mesh-heavy packages, test in game)
+      --strip-edit-data   EXPERIMENTAL, likely crashes: drops mesh edit data, which the game reads when it merges
+                          the far LOD of every spawned agent (BatchLastLodMeshes); only for testing
 
   TpacImporter new-module <Modules\Name>    create an empty test module (SubModule.xml)
   TpacImporter roundtrip <in.tpac> <out.tpac>   writer self-test against a game package

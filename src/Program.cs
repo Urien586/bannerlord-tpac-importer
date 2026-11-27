@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 static class Program
 {
-    const string Usage = @"TpacImporter 0.2.0 - FBX + textures -> Bannerlord .tpac, without the Modding Kit
+    const string Usage = @"TpacImporter 0.3.0 - FBX + textures -> Bannerlord .tpac, without the Modding Kit
 
   Run TpacImporter.exe without arguments (or drop an .fbx on it) to open the window.
 
@@ -15,6 +15,10 @@ static class Program
       --max-size <px>     largest texture side (default 2048)
       --flip-green        flip normal map green (use for OpenGL-style maps, e.g. Blender bakes)
       --scale <f>         extra uniform scale
+
+  TpacImporter compress <file.tpac | folder> [--out <folder>]
+      lossless: data stored more than once in a package is kept once (nothing re-encoded, checked after writing);
+      writes copies to <input folder>\compressed\ and never touches the originals
 
   TpacImporter new-module <Modules\Name>    create an empty test module (SubModule.xml)
   TpacImporter roundtrip <in.tpac> <out.tpac>   writer self-test against a game package
@@ -65,6 +69,13 @@ static class Program
                 case "roundtrip": return RoundTrip.Run(args[1], args[2]);
                 case "rawinfo": return Raw.Info(args[1], args.Length > 2 ? args[2] : null);
                 case "hash-verify": return XxHash.Verify(args[1]);
+                case "analyze": foreach (var f in args[1..]) Compress.Analyze(f); return 0;
+                case "compress":
+                    {
+                        var input = Path.GetFullPath(args[1]);
+                        var outDir = Path.GetFullPath(Arg("--out") ?? Path.Combine(Directory.Exists(input) ? input : Path.GetDirectoryName(input), "compressed"));
+                        return Compress.RunAll(input, outDir, Console.WriteLine);
+                    }
                 case "extract": Raw.names_log = true; return Raw.Extract(args[1], args[2], args[3..]);
                 default: Console.WriteLine(Usage); return 2;
             }

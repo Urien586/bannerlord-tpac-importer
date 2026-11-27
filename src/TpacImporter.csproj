@@ -12,7 +12,7 @@
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <PropertyGroup Condition="Exists('..\assets\icon.ico')">
     <ApplicationIcon>..\assets\icon.ico</ApplicationIcon>

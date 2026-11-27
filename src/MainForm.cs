@@ -15,6 +15,7 @@ class MainForm : Form
     readonly CheckBox flipGreen = new() { Text = "Flip normal green (OpenGL-style maps, e.g. Blender bakes)", AutoSize = true, Margin = new Padding(16, 5, 3, 3) };
     readonly NumericUpDown scale = new() { DecimalPlaces = 3, Minimum = 0.001m, Maximum = 10000, Increment = 0.1m, Value = 1, Width = 80 };
     readonly Button import = new() { Text = "Import", AutoSize = true, MinimumSize = new Size(120, 32), Margin = new Padding(0, 3, 8, 3) };
+    readonly Button compress = new() { Text = "Compress .tpac...", AutoSize = true, MinimumSize = new Size(0, 32), Margin = new Padding(0, 3, 8, 3) };
     readonly Button openOut = new() { Text = "Open output folder", AutoSize = true, MinimumSize = new Size(0, 32), Enabled = false };
     readonly Label status = new() { Dock = DockStyle.Fill, AutoSize = false, Height = 22, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(0, 4, 0, 4) };
     readonly TextBox log = new() { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Dock = DockStyle.Fill, BackColor = SystemColors.Window, Font = new Font("Consolas", 9f), Margin = new Padding(0) };
@@ -25,7 +26,7 @@ class MainForm : Form
 
     public MainForm(string fbxPath)
     {
-        Text = "TpacImporter 0.2";
+        Text = "TpacImporter 0.3";
         Font = new Font("Segoe UI", 9f);
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -71,6 +72,7 @@ class MainForm : Form
 
         var actions = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = new Padding(0, 8, 0, 0) };
         actions.Controls.Add(import);
+        actions.Controls.Add(compress);
         actions.Controls.Add(openOut);
 
         Add(root, new Label { Text = "FBX + textures to a Bannerlord .tpac, no Modding Kit needed.", AutoSize = true, Margin = new Padding(0, 0, 0, 4) }, SizeType.AutoSize);
@@ -87,6 +89,7 @@ class MainForm : Form
         output.TextChanged += (_, _) => { if (!settingDefaults) outIsDefault = output.Text.Length == 0; };
         game.TextChanged += (_, _) => CheckGame();
         import.Click += async (_, _) => await RunImport();
+        compress.Click += (_, _) => CompressPicked();
         openOut.Click += (_, _) => { if (Directory.Exists(lastOut)) Process.Start("explorer.exe", "\"" + lastOut + "\""); };
 
         AllowDrop = true;
@@ -228,6 +231,39 @@ class MainForm : Form
             Console.SetOut(oldOut); Console.SetError(oldErr);
             if (!IsDisposed) SetBusy(false);
         }
+    }
+
+    // lossless shrink of existing packages; copies go to <package folder>\compressed\, originals are not touched
+    async void CompressPicked()
+    {
+        using var dlg = new OpenFileDialog { Filter = "Bannerlord packages (*.tpac)|*.tpac", Multiselect = true, Title = "Choose .tpac files to compress" };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        var files = dlg.FileNames;
+        string outDir = Path.Combine(Path.GetDirectoryName(files[0]), "compressed");
+        log.Clear();
+        SetStatus("Compressing...", SystemColors.ControlText);
+        SetBusy(true); compress.Enabled = openOut.Enabled = false;
+        var writer = new LogWriter(log);
+        try
+        {
+            var (a, b) = await Task.Run(() =>
+            {
+                long x = 0, y = 0;
+                foreach (var f in files) { var (p, q) = Compress.Run(f, Path.Combine(outDir, Path.GetFileName(f)), writer.WriteLine); x += p; y += q; }
+                return (x, y);
+            });
+            if (IsDisposed) return;
+            lastOut = outDir;
+            SetStatus($"Done: {a / 1048576.0:F1} MB -> {b / 1048576.0:F1} MB, in {outDir}", Good);
+            openOut.Enabled = true;
+        }
+        catch (Exception e)
+        {
+            if (IsDisposed) return;
+            log.AppendText("error: " + e.Message + Environment.NewLine);
+            SetStatus("Error: " + e.Message, Bad);
+        }
+        finally { if (!IsDisposed) { SetBusy(false); compress.Enabled = true; } }
     }
 
     void Fail(string message) => SetStatus(message, Bad);

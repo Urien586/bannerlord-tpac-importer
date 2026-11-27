@@ -40,6 +40,14 @@ Options:
 
 `TpacImporter new-module Modules\MyMod` creates an empty module (`SubModule.xml`) to import into.
 
+## Compress existing packages (lossless)
+
+Click **Compress .tpac...** (or run `TpacImporter compress <file.tpac | folder>`). Many packages store the same texture or mesh data several times under different names. The copy stores each piece once and points every user at it. Nothing is re-encoded, so the game sees bit-identical data, and every segment is checked after writing. Copies go to a `compressed\` folder next to the input, and the originals are never touched.
+
+Expect about 0-12% (measured: a 2.1 GB mod 11.4%, a 147 MB mod 7.7%, a 354 MB mod 4.0%). Re-running LZ4 at maximum level gives under 0.5%, so it isn't done. Bigger savings need smaller textures, which loses quality.
+
+Tested in game (v1.5.7): helmets and gloves from a package with merged textures and meshes render the same as from the original.
+
 ## What it supports
 
 - Binary FBX 7.x (Blender's default export). ASCII FBX is rejected with a message.

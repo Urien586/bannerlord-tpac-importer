@@ -42,7 +42,7 @@ Options:
 
 ## Compress existing packages (lossless)
 
-Click **Compress .tpac...** (or run `TpacImporter compress <file.tpac | folder>`). Many packages store the same texture or mesh data several times under different names. The copy stores each piece once and points every user at it. Nothing is re-encoded, so the game sees bit-identical data, and every segment is checked after writing. Copies go to a `compressed\` folder next to the input, and the originals are never touched.
+Click **Compress .tpac...** and pick one or more packages, drop .tpac files on the window, or run `TpacImporter compress <file.tpac | folder>`. Imports do the same by default: untick **Compress (lossless)** or pass `--no-compress` to turn it off. Many packages store the same texture or mesh data several times under different names. The copy stores each piece once and points every user at it. Nothing is re-encoded, so the game sees bit-identical data, and every segment is checked after writing. Copies go to a `compressed\` folder next to the input, and the originals are never touched.
 
 Expect about 0-12% (measured: a 2.1 GB mod 11.4%, a 147 MB mod 7.7%, a 354 MB mod 4.0%). Re-running LZ4 at maximum level gives under 0.5%, so it isn't done. Bigger savings need smaller textures, which loses quality.
 

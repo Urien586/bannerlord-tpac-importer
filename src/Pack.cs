@@ -36,12 +36,15 @@ static class Pack
 
     public static byte[] Lz4(byte[] data) => LZ4.LZ4Codec.EncodeHC(data, 0, data.Length);
 
-    public static void Write(string path, Guid pkgGuid, List<Item> items)
+    // share: identical segment data is written once and every segment using it points at the same offset
+    // (lossless, the game loads it; see Compress)
+    public static void Write(string path, Guid pkgGuid, List<Item> items, bool share = false)
     {
         var table = new MemoryStream(); var tw = new BinaryWriter(table);
+        var blobOff = new Dictionary<string, long>(); var unique = new List<byte[]>();
         void Table(long dataStart)
         {
-            table.SetLength(0); long off = dataStart;
+            table.SetLength(0); blobOff.Clear(); unique.Clear(); long off = dataStart;
             foreach (var (it, segs) in items)
             {
                 tw.Write(it.Type.ToByteArray()); tw.Write(it.Guid.ToByteArray()); tw.Write(it.Ver);
@@ -49,9 +52,10 @@ static class Pack
                 tw.Write((ulong)it.Meta.Length); tw.Write(it.Meta); tw.Write(it.Check); tw.Write(segs.Count);
                 foreach (var (s, bytes) in segs)
                 {
-                    tw.Write((ulong)off); tw.Write(s.Size); tw.Write((ulong)bytes.Length); tw.Write(s.Owner.ToByteArray()); tw.Write(s.Type.ToByteArray());
+                    string key = share ? $"{s.Fmt}:{s.Size}:{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))}" : (unique.Count).ToString();
+                    if (!blobOff.TryGetValue(key, out long at)) { blobOff[key] = at = off; off += bytes.Length; unique.Add(bytes); }
+                    tw.Write((ulong)at); tw.Write(s.Size); tw.Write((ulong)bytes.Length); tw.Write(s.Owner.ToByteArray()); tw.Write(s.Type.ToByteArray());
                     tw.Write(s.U1); tw.Write(s.U2); tw.Write(s.Fmt);
-                    off += bytes.Length;
                 }
                 tw.Write(it.Deps); tw.Write(it.DepBytes);
             }
@@ -61,6 +65,6 @@ static class Pack
         using var o = new BinaryWriter(File.Create(path));
         o.Write(0x43415054u); o.Write(2u); o.Write(pkgGuid.ToByteArray()); o.Write(items.Count); o.Write((uint)len); o.Write(0u);
         o.Write(table.ToArray());
-        foreach (var it in items) foreach (var s in it.Segs) o.Write(s.Bytes);
+        foreach (var b in unique) o.Write(b);
     }
 }

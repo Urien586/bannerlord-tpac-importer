@@ -15,6 +15,7 @@ static class Program
       --max-size <px>     largest texture side (default 2048)
       --flip-green        flip normal map green (use for OpenGL-style maps, e.g. Blender bakes)
       --scale <f>         extra uniform scale
+      --no-compress       don't merge identical data in the output (merging is lossless and on by default)
 
   TpacImporter compress <file.tpac | folder> [--out <folder>]
       lossless: data stored more than once in a package is kept once (nothing re-encoded, checked after writing);
@@ -53,7 +54,7 @@ static class Program
                     var o = new Importer.Options
                     {
                         Fbx = Path.GetFullPath(args[1]), Name = Arg("--name"), Game = Arg("--game") ?? SteamGame,
-                        Diffuse = Arg("--diffuse"), Normal = Arg("--normal"), Specular = Arg("--specular"), FlipGreen = args.Contains("--flip-green"),
+                        Diffuse = Arg("--diffuse"), Normal = Arg("--normal"), Specular = Arg("--specular"), FlipGreen = args.Contains("--flip-green"), Compress = !args.Contains("--no-compress"),
                     };
                     if (Arg("--max-size") is string ms) o.MaxSize = int.Parse(ms);
                     if (Arg("--scale") is string sc) o.Scale = float.Parse(sc, System.Globalization.CultureInfo.InvariantCulture);

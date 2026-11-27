@@ -12,6 +12,7 @@ class MainForm : Form
     readonly TextBox fbx, name, output, game, diffuse, normal, specular;
     readonly Label gameWarning = new() { AutoSize = true, ForeColor = Warn, Visible = false, Margin = new Padding(3, 0, 3, 4), Text = @"Bannerlord not found here (Modules\Native\AssetPackages\materials.tpac is missing)." };
     readonly ComboBox maxSize = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 80 };
+    readonly CheckBox compressOut = new() { Text = "Compress (lossless)", Checked = true, AutoSize = true, Margin = new Padding(16, 5, 3, 3) };
     readonly CheckBox flipGreen = new() { Text = "Flip normal green (OpenGL-style maps, e.g. Blender bakes)", AutoSize = true, Margin = new Padding(16, 5, 3, 3) };
     readonly NumericUpDown scale = new() { DecimalPlaces = 3, Minimum = 0.001m, Maximum = 10000, Increment = 0.1m, Value = 1, Width = 80 };
     readonly Button import = new() { Text = "Import", AutoSize = true, MinimumSize = new Size(120, 32), Margin = new Padding(0, 3, 8, 3) };
@@ -63,6 +64,7 @@ class MainForm : Form
         var opts = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Margin = new Padding(0, 6, 0, 0) };
         opts.Controls.Add(maxSize);
         opts.Controls.Add(flipGreen);
+        opts.Controls.Add(compressOut);
         opts.Controls.Add(new Label { Text = "Scale", AutoSize = true, Margin = new Padding(16, 6, 3, 3) });
         opts.Controls.Add(scale);
         // adding at row == RowCount grows RowCount, so take the row index once for both cells
@@ -93,8 +95,9 @@ class MainForm : Form
         openOut.Click += (_, _) => { if (Directory.Exists(lastOut)) Process.Start("explorer.exe", "\"" + lastOut + "\""); };
 
         AllowDrop = true;
-        DragEnter += (_, e) => e.Effect = DroppedFbx(e) != null ? DragDropEffects.Copy : DragDropEffects.None;
-        DragDrop += (_, e) => { if (DroppedFbx(e) is string f) fbx.Text = f; };
+        DragEnter += (_, e) => e.Effect = DroppedFbx(e) != null || DroppedTpacs(e).Length > 0 ? DragDropEffects.Copy : DragDropEffects.None;
+        // dropped .tpac files are compressed; an .fbx or folder goes into the import field
+        DragDrop += (_, e) => { var t = DroppedTpacs(e); if (t.Length > 0) CompressPicked(t); else if (DroppedFbx(e) is string f) fbx.Text = f; };
 
         game.Text = Program.SteamGame;
         if (!string.IsNullOrEmpty(fbxPath)) fbx.Text = Path.GetFullPath(fbxPath);
@@ -142,6 +145,9 @@ class MainForm : Form
 
     static string DroppedFbx(DragEventArgs e) =>
         (e.Data?.GetData(DataFormats.FileDrop) as string[])?.FirstOrDefault(f => f.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase) || Directory.Exists(f));
+
+    static string[] DroppedTpacs(DragEventArgs e) =>
+        (e.Data?.GetData(DataFormats.FileDrop) as string[])?.Where(f => f.EndsWith(".tpac", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).ToArray() ?? Array.Empty<string>();
 
     bool IsFolder => Directory.Exists(fbx.Text.Trim().Trim('"'));
 
@@ -193,7 +199,7 @@ class MainForm : Form
         {
             Fbx = Path.GetFullPath(f), Name = folder ? null : n, Out = Path.GetFullPath(o), Game = Opt(game) ?? Program.SteamGame,
             Diffuse = folder ? null : Opt(diffuse), Normal = folder ? null : Opt(normal), Specular = folder ? null : Opt(specular),
-            MaxSize = (int)maxSize.SelectedItem, FlipGreen = flipGreen.Checked, Scale = (float)scale.Value,
+            MaxSize = (int)maxSize.SelectedItem, FlipGreen = flipGreen.Checked, Scale = (float)scale.Value, Compress = compressOut.Checked,
         };
 
         log.Clear();
@@ -234,27 +240,34 @@ class MainForm : Form
     }
 
     // lossless shrink of existing packages; copies go to <package folder>\compressed\, originals are not touched
-    async void CompressPicked()
+    async void CompressPicked(string[] files = null)
     {
-        using var dlg = new OpenFileDialog { Filter = "Bannerlord packages (*.tpac)|*.tpac", Multiselect = true, Title = "Choose .tpac files to compress" };
-        if (dlg.ShowDialog(this) != DialogResult.OK) return;
-        var files = dlg.FileNames;
-        string outDir = Path.Combine(Path.GetDirectoryName(files[0]), "compressed");
+        if (files == null)
+        {
+            using var dlg = new OpenFileDialog { Filter = "Bannerlord packages (*.tpac)|*.tpac", Multiselect = true, Title = "Choose .tpac files to compress" };
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            files = dlg.FileNames;
+        }
+        if (!compress.Enabled) return;   // already busy
+        // each file goes to its own folder's compressed\, so same-named files from different folders never collide
+        string OutOf(string f) => Path.Combine(Path.GetDirectoryName(f), "compressed");
+        string outDir = OutOf(files[0]);
         log.Clear();
         SetStatus("Compressing...", SystemColors.ControlText);
-        SetBusy(true); compress.Enabled = openOut.Enabled = false;
+        SetBusy(true); openOut.Enabled = false;
         var writer = new LogWriter(log);
         try
         {
             var (a, b) = await Task.Run(() =>
             {
                 long x = 0, y = 0;
-                foreach (var f in files) { var (p, q) = Compress.Run(f, Path.Combine(outDir, Path.GetFileName(f)), writer.WriteLine); x += p; y += q; }
+                foreach (var f in files) { var (p, q) = Compress.Run(f, Path.Combine(OutOf(f), Path.GetFileName(f)), writer.WriteLine); x += p; y += q; }
                 return (x, y);
             });
             if (IsDisposed) return;
             lastOut = outDir;
-            SetStatus($"Done: {a / 1048576.0:F1} MB -> {b / 1048576.0:F1} MB, in {outDir}", Good);
+            bool oneDir = files.Select(OutOf).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
+            SetStatus($"Done: {a / 1048576.0:F1} MB -> {b / 1048576.0:F1} MB, in " + (oneDir ? outDir : "a compressed folder next to each file"), Good);
             openOut.Enabled = true;
         }
         catch (Exception e)
@@ -263,7 +276,7 @@ class MainForm : Form
             log.AppendText("error: " + e.Message + Environment.NewLine);
             SetStatus("Error: " + e.Message, Bad);
         }
-        finally { if (!IsDisposed) { SetBusy(false); compress.Enabled = true; } }
+        finally { if (!IsDisposed) SetBusy(false); }
     }
 
     void Fail(string message) => SetStatus(message, Bad);
@@ -272,7 +285,7 @@ class MainForm : Form
 
     void SetBusy(bool busy)
     {
-        grid.Enabled = import.Enabled = AllowDrop = !busy;
+        grid.Enabled = import.Enabled = compress.Enabled = AllowDrop = !busy;
         UseWaitCursor = busy;
     }
 

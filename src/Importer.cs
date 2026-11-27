@@ -12,7 +12,7 @@ static class Importer
     public class Options
     {
         public string Fbx, Name, Out, Game, Diffuse, Normal, Specular;
-        public int MaxSize = 2048; public bool FlipGreen; public float Scale = 1;
+        public int MaxSize = 2048; public bool FlipGreen; public float Scale = 1; public bool Compress = true;
     }
 
     // Every *.fbx directly in o.Fbx (a folder) -> its own .tpac + prefab in o.Out, named after the file.
@@ -27,7 +27,7 @@ static class Importer
         for (int i = 0; i < files.Count; i++)
         {
             Console.WriteLine($"\n=== [{i + 1}/{files.Count}] {Path.GetFileName(files[i])}");
-            var one = new Options { Fbx = files[i], Out = o.Out, Game = o.Game, MaxSize = o.MaxSize, FlipGreen = o.FlipGreen, Scale = o.Scale };
+            var one = new Options { Fbx = files[i], Out = o.Out, Game = o.Game, MaxSize = o.MaxSize, FlipGreen = o.FlipGreen, Scale = o.Scale, Compress = o.Compress };
             try { if (Run(one) != 0) failed.Add(Path.GetFileName(files[i])); }
             catch (Exception e) { Console.WriteLine("error: " + e.Message); failed.Add(Path.GetFileName(files[i])); }
         }
@@ -133,7 +133,7 @@ static class Importer
         string pkgDir = Path.Combine(o.Out, "AssetPackages"), prefabDir = Path.Combine(o.Out, "Prefabs");
         Directory.CreateDirectory(pkgDir); Directory.CreateDirectory(prefabDir);
         string tpac = Path.Combine(pkgDir, name + ".tpac");
-        Pack.Write(tpac, Guid.NewGuid(), Pack.FromItems(items));
+        Pack.Write(tpac, Guid.NewGuid(), Pack.FromItems(items), o.Compress);
         File.WriteAllText(Path.Combine(prefabDir, name + ".xml"),
             $"<prefabs>\n\t<game_entity name=\"{name}\" old_prefab_name=\"\">\n\t\t<transform position=\"0.000, 0.000, 0.000\" rotation_euler=\"0.000, 0.000, 0.000\"/>\n\t\t<components>\n\t\t\t<meta_mesh_component name=\"{name}\"/>\n\t\t</components>\n\t</game_entity>\n</prefabs>\n", new UTF8Encoding(false));
         Console.WriteLine($"wrote {tpac} ({new FileInfo(tpac).Length} bytes)");
